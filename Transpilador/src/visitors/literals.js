@@ -1,31 +1,35 @@
-const { toRustFloat } = require('../utils/formatters'); 
+const { toRustFloat, rustString, escapeFormatString } = require('../utils/formatters');
+
 module.exports = {
     NumericLiteral(node) {
-        let val = node.value.toString();
-        if (!val.includes('.')) val += '.0';
         return `rt::new_num(${toRustFloat(node.value)})`;
     },
 
     StringLiteral(node) {
-        return `rt::new_str("${node.value}")`;
+        return `rt::new_str(${rustString(node.value)})`;
     },
 
     BooleanLiteral(node) {
         return `rt::new_bool(${node.value})`;
     },
 
-    TemplateLiteral(node, transpiler) {
-        let formatStr = "";
-        let args = [];
+    NullLiteral() {
+        return 'rt::new_null()';
+    },
+
+    /** `texto ${expr}` vira format!("texto {}", rt::to_str(&expr)) */
+    TemplateLiteral(node, t) {
+        let fmt = '';
+        const args = [];
         node.quasis.forEach((quasi, i) => {
-            formatStr += quasi.value.raw;
+            const text = quasi.value.cooked ?? quasi.value.raw;
+            fmt += escapeFormatString(text);
             if (!quasi.tail) {
-                formatStr += "{}"; 
-                args.push(transpiler.visit(node.expressions[i]));
+                fmt += '{}';
+                args.push(`rt::to_str(${t.ref(node.expressions[i])})`);
             }
         });
-        const argsFormatted = args.map(a => `&${a}.borrow()`).join(', ');
-        if (args.length > 0) return `rt::new_str(&format!("${formatStr}", ${argsFormatted}))`;
-        return `rt::new_str("${formatStr}")`;
-    }
+        if (args.length === 0) return `rt::new_str("${fmt.replace(/\{\{/g, '{').replace(/\}\}/g, '}')}")`;
+        return `rt::new_string(format!("${fmt}", ${args.join(', ')}))`;
+    },
 };

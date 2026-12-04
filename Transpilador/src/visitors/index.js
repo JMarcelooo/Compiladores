@@ -12,8 +12,4 @@ module.exports = {
     File(node, transpiler) {
         return transpiler.visit(node.program);
     },
-    
-    Program(node, transpiler) {
-        return node.body.map(n => transpiler.visit(n)).join('\n');
-    }
 };

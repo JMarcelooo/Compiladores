@@ -1,0 +1,21 @@
+const s = "  Olá, Mundo!  ";
+console.log(s.trim(), s.length, s.trim().length);
+const t = "JavaScript";
+console.log(t.toUpperCase(), t.toLowerCase(), t[0], t.charAt(4), t.at(-1));
+console.log(t.indexOf("Script"), t.includes("va"), t.startsWith("Java"), t.endsWith("x"));
+console.log(t.slice(0, 4), t.slice(-6), t.substring(4, 1), t.split("a"), "a,b,,c".split(","));
+console.log("abc".split(""), "ha".repeat(3), "5".padStart(3, "0"), "x".padEnd(4, "-") + "|");
+console.log("a-b-c".replace("-", "+"), "a-b-c".replaceAll("-", "+"));
+console.log(`multi
+linha`, 'aspas "duplas"', "aspas 'simples'", "tab\tseparado", "barra \\ invertida");
+const nome = "Mundo";
+const n = 3;
+console.log(`Olá, ${nome}! ${n} + ${n} = ${n + n}. ${n > 2 ? "maior" : "menor"} {chaves}`);
+console.log(`${[1, 2, 3]} ${{}} ${null} ${undefined} ${true}`);
+console.log(["x", 'y', "it's"], { s: "texto" });
+console.log("ç".length, "ação".toUpperCase(), "Ünïcödé".toLowerCase());
+let acumulado = "";
+for (const letra of "abc") acumulado = letra + acumulado;
+console.log(acumulado);
+console.log(String(123) + String(true), (255).toString(16), (5).toString(2), Number("3.5") * 2);
+console.log("abc".localeCompare("abd"), "b" > "a", "Z" < "a");

@@ -1,10 +1,10 @@
 {
-  "dependencies": {
-    "@babel/parser": "^7.28.5",
-    "@babel/traverse": "^7.28.5",
-    "@types/babel__parser": "^7.0.0",
-    "@types/babel__traverse": "^7.28.0",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
-  }
+  "name": "transpilador-js-rust",
+  "version": "2.0.0",
+  "description": "Transpilador de JavaScript (ES6) para Rust com analisador léxico e sintático próprios",
+  "main": "transpilador.js",
+  "scripts": {
+    "test": "node testes/executar_testes.js"
+  },
+  "license": "MIT"
 }

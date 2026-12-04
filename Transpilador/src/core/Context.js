@@ -1,45 +1,55 @@
+const { rustIdent } = require('../utils/formatters');
+
+/**
+ * Estado da geração de código: pilha de escopos (variáveis visíveis) e
+ * pilha de contextos de função (rótulos de laços e blocos try ativos).
+ */
 class Context {
     constructor() {
-        this.indentLevel = 0;
-        this.functionCode = []; 
-        this.mainCode = [];
+        this.scopes = [];
+        this.fns = [];
     }
 
-    indent() {
-        this.indentLevel++;
+    pushScope(kind) {
+        const scope = { kind, vars: new Map() };
+        this.scopes.push(scope);
+        return scope;
     }
 
-    dedent() {
-        if (this.indentLevel > 0) this.indentLevel--;
+    popScope() {
+        this.scopes.pop();
     }
 
-    getWhitespace() {
-        return '    '.repeat(this.indentLevel);
+    currentScope() {
+        return this.scopes[this.scopes.length - 1];
     }
 
-    pushMain(line) {
-        if (line) {
-            this.mainCode.push(this.getWhitespace() + line + ';');
+    /** Declara um nome JS no escopo atual e retorna o nome Rust usado. */
+    declare(name, kind, opts = {}) {
+        const rust = opts.rustName || rustIdent(name);
+        const info = { name, rust, kind, hoisted: !!opts.hoisted };
+        this.currentScope().vars.set(name, info);
+        return rust;
+    }
+
+    lookup(name) {
+        for (let i = this.scopes.length - 1; i >= 0; i--) {
+            const info = this.scopes[i].vars.get(name);
+            if (info) return info;
         }
+        return null;
     }
 
-    pushFunction(line) {
-        this.functionCode.push(line);
+    pushFn(opts) {
+        this.fns.push({ ...opts, labels: [], tryFrames: [] });
     }
 
-    getFinalRustCode() {
-        return [
-            "// Gerado por Transpilador JS->Rust",
-            "mod runtime;", 
-            "use runtime as rt;", 
-            "use runtime::JsVar;", 
-            "",
-            "fn main() {",
-            ...this.functionCode.map(l => "    " + l), 
-            ...this.mainCode.map(l => "    " + l),
-            "    rt::pause();",
-            "}"
-        ].join('\n');
+    popFn() {
+        this.fns.pop();
+    }
+
+    get fn() {
+        return this.fns[this.fns.length - 1];
     }
 }
 
