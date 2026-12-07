@@ -1,7 +1,7 @@
 const visitorRegistry = require('../visitors/index');
 const Context = require('./Context');
 const { TranspileError } = require('./errors');
-const { computeHoisted, collectVarNames, patternNames, alwaysExits } = require('./analysis');
+const { computeHoisted, collectVarNames, patternNames, alwaysExits, referencedNames } = require('./analysis');
 const { reindent } = require('../utils/formatters');
 
 /** Descrições amigáveis dos nós que o transpilador não suporta. */
@@ -173,7 +173,6 @@ class RustTranspiler {
      * função é clonada (o Rc da célula) antes do `move`.
      */
     captureList(node, isArrow) {
-        const { referencedNames } = require('./analysis');
         const names = referencedNames(node);
         const out = new Set();
         for (const name of names) {
@@ -212,7 +211,6 @@ class RustTranspiler {
 
         // Expressão de função com nome (`function f() { ... f() ... }`):
         // o nome é visível dentro da própria função.
-        const { referencedNames } = require('./analysis');
         if (node.type === 'FunctionExpression' && node.id && referencedNames(node.body).has(node.id.name) && !opts.selfBound) {
             this.pushScope('block');
             const rust = this.declare(node.id.name, 'const');
@@ -237,7 +235,6 @@ class RustTranspiler {
         const lines = [];
         if (!isArrow) {
             this.declare('%this', 'this', { rustName: 'this_' });
-            const { referencedNames } = require('./analysis');
             if (referencedNames(node.body).has('arguments')) {
                 this.declare('arguments', 'var', { rustName: 'arguments_' });
                 lines.push('let arguments_ = rt::new_array(args.clone());');
