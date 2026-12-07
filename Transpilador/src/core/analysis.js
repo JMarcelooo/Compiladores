@@ -140,6 +140,25 @@ function alwaysExits(stmt) {
     }
 }
 
+const SIDE_EFFECT_TYPES = new Set([
+    'CallExpression', 'OptionalCallExpression', 'NewExpression', 'AssignmentExpression',
+    'UpdateExpression', 'YieldExpression', 'AwaitExpression', 'ClassExpression',
+]);
+
+/**
+ * A expressão pode alterar variáveis ao ser avaliada (chamada, atribuição,
+ * ++/--, await, yield)? Corpos de funções não são executados ao serem
+ * criados, então não são examinados.
+ */
+function hasSideEffects(node) {
+    if (!isNode(node)) return false;
+    if (SIDE_EFFECT_TYPES.has(node.type)) return true;
+    if (FUNCTION_TYPES.has(node.type)) return false;
+    let found = false;
+    forEachChild(node, child => { if (!found && hasSideEffects(child)) found = true; });
+    return found;
+}
+
 /** Funções (e classes) que aparecem dentro de um nó. */
 function functionsIn(node) {
     return collectFunctions([node]).map(f => f.node);
@@ -153,5 +172,6 @@ module.exports = {
     collectVarNames,
     computeHoisted,
     alwaysExits,
+    hasSideEffects,
     FUNCTION_TYPES,
 };

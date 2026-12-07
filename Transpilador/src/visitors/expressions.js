@@ -1,5 +1,6 @@
 const { rustString } = require('../utils/formatters');
 const { storedValue, classExpr } = require('./declarations');
+const { hasSideEffects } = require('../core/analysis');
 
 /** Objetos e funções globais do JS disponíveis no runtime. */
 const GLOBALS = new Set([
@@ -44,14 +45,19 @@ function withChain(node, t, opts, gen) {
     return `{ ${label}: { ${gen({ ...opts, chainLabel: label })} } }`;
 }
 
+/**
+ * Vetor de argumentos de uma chamada. Uma variável seguida de um argumento
+ * com efeito colateral é copiada na hora: em `f(i, i++)` o 1º argumento
+ * deve valer o `i` de antes do incremento.
+ */
 function argsVec(args, t) {
     if (!args.some(a => a.type === 'SpreadElement')) {
-        return `vec![${args.map(a => t.visitExpr(a)).join(', ')}]`;
+        return `vec![${args.map((a, i) => t.valueSnap(a, args.slice(i + 1))).join(', ')}]`;
     }
     const tmp = t.uid('__args');
-    const parts = args.map(a => a.type === 'SpreadElement'
+    const parts = args.map((a, i) => a.type === 'SpreadElement'
         ? `rt::spread_into(&mut ${tmp}, ${t.ref(a.argument)});`
-        : `${tmp}.push(${t.visitExpr(a)});`);
+        : `${tmp}.push(${t.valueSnap(a, args.slice(i + 1))});`);
     return `{ let mut ${tmp}: Vec<JsVar> = Vec::new(); ${parts.join(' ')} ${tmp} }`;
 }
 
@@ -80,7 +86,7 @@ function memberExpr(node, t, opts) {
     if (node.property.type === 'PrivateName') t.visit(node.property);
     const gen = (o) => {
         const obj = (o.chainLabel ? chainObject(node.object, node.optional, t, o) : null);
-        const objRef = obj ? `&${obj}` : t.ref(node.object);
+        const objRef = obj ? `&${obj}` : t.refSnap(node.object, [node.property]);
         const key = staticKey(node);
         if (key !== null) return `rt::get(${objRef}, ${rustString(key)})`;
         return `rt::get_key(${objRef}, ${t.ref(node.property)})`;
@@ -105,12 +111,12 @@ function callExpr(node, t, opts) {
     }
     if (callee.type === 'MemberExpression' && !hasSpread && isGlobalRef(callee.object, t, 'console')) {
         const m = staticKey(callee);
-        const refs = node.arguments.map(a => t.ref(a)).join(', ');
+        const refs = t.refList(node.arguments).join(', ');
         if (m === 'log' || m === 'info' || m === 'debug') return `rt::log(&[${refs}])`;
         if (m === 'error' || m === 'warn') return `rt::log_error(&[${refs}])`;
     }
     if (!hasSpread && isGlobalRef(callee, t, 'prompt')) {
-        return `rt::prompt(&[${node.arguments.map(a => t.ref(a)).join(', ')}])`;
+        return `rt::prompt(&[${t.refList(node.arguments).join(', ')}])`;
     }
 
     const gen = (o) => {
@@ -118,7 +124,8 @@ function callExpr(node, t, opts) {
         const isMember = callee.type === 'MemberExpression' || callee.type === 'OptionalMemberExpression';
         if (isMember) {
             if (callee.property.type === 'PrivateName') t.visit(callee.property);
-            const objCode = o.chainLabel ? `&${chainObject(callee.object, callee.optional, t, o)}` : t.ref(callee.object);
+            const later = callee.computed ? [callee.property, ...node.arguments] : node.arguments;
+            const objCode = o.chainLabel ? `&${chainObject(callee.object, callee.optional, t, o)}` : t.refSnap(callee.object, later);
             const key = staticKey(callee);
             if (node.optional) {
                 // obj.metodo?.()
@@ -132,7 +139,7 @@ function callExpr(node, t, opts) {
             return call;
         }
         let fnCode = o.chainLabel ? chainObject(callee, node.optional, t, o) : null;
-        const fnRef = fnCode ? `&${fnCode}` : t.ref(callee);
+        const fnRef = fnCode ? `&${fnCode}` : t.refSnap(callee, node.arguments);
         return `rt::call(${fnRef}, ${argsVec(node.arguments, t)})`;
     };
     if (node.type === 'OptionalCallExpression') return withChain(node, t, opts, gen);
@@ -162,15 +169,16 @@ module.exports = {
     },
 
     ArrayExpression(node, t) {
+        const later = (i) => node.elements.slice(i + 1).filter(Boolean);
         if (!node.elements.some(e => e && e.type === 'SpreadElement')) {
-            const items = node.elements.map(el => el ? t.visitExpr(el) : 'rt::new_undefined()');
+            const items = node.elements.map((el, i) => el ? t.valueSnap(el, later(i)) : 'rt::new_undefined()');
             return `rt::new_array(vec![${items.join(', ')}])`;
         }
         const tmp = t.uid('__itens');
-        const parts = node.elements.map(el => {
+        const parts = node.elements.map((el, i) => {
             if (!el) return `${tmp}.push(rt::new_undefined());`;
             if (el.type === 'SpreadElement') return `rt::spread_into(&mut ${tmp}, ${t.ref(el.argument)});`;
-            return `${tmp}.push(${t.visitExpr(el)});`;
+            return `${tmp}.push(${t.valueSnap(el, later(i))});`;
         });
         return `{ let mut ${tmp}: Vec<JsVar> = Vec::new(); ${parts.join(' ')} rt::new_array(${tmp}) }`;
     },
@@ -179,10 +187,10 @@ module.exports = {
         const staticEntries = [];
         const dynamic = [];
         const tmp = t.uid('__objeto');
-        for (const prop of node.properties) {
+        node.properties.forEach((prop, idx) => {
             if (prop.type === 'SpreadElement') {
                 dynamic.push(`rt::object_spread(&${tmp}, ${t.ref(prop.argument)});`);
-                continue;
+                return;
             }
             let keyName = null;
             let keyCode;
@@ -197,7 +205,8 @@ module.exports = {
                 value = t.functionExpr(prop, keyName || '', { method: true });
             } else {
                 const v = prop.value;
-                value = t.visitExpr(v, (v.type === 'FunctionExpression' || v.type === 'ArrowFunctionExpression' || v.type === 'ClassExpression') ? { name: keyName || '' } : {});
+                const opts = (v.type === 'FunctionExpression' || v.type === 'ArrowFunctionExpression' || v.type === 'ClassExpression') ? { name: keyName || '' } : {};
+                value = t.valueSnap(v, node.properties.slice(idx + 1), opts);
             }
             if (keyName !== null && dynamic.length === 0) {
                 staticEntries.push(`(${rustString(keyName)}, ${value})`);
@@ -206,7 +215,7 @@ module.exports = {
             } else {
                 dynamic.push(`rt::set_key(&${tmp}, &${keyCode}, &${value});`);
             }
-        }
+        });
         const base = `rt::new_object(vec![${staticEntries.join(', ')}])`;
         if (dynamic.length === 0) return base;
         return `{ let ${tmp} = ${base}; ${dynamic.join(' ')} ${tmp} }`;
@@ -228,7 +237,7 @@ module.exports = {
         const fn = BINARY_OPS[node.operator];
         if (!fn) throw t.error(`Operador não suportado: ${node.operator}`, node);
         if (node.left.type === 'PrivateName') t.visit(node.left);
-        return `rt::${fn}(${t.ref(node.left)}, ${t.ref(node.right)})`;
+        return `rt::${fn}(${t.refList([node.left, node.right]).join(', ')})`;
     },
 
     /** `a || b` e `a && b` retornam um dos operandos (curto-circuito). */
@@ -305,24 +314,27 @@ module.exports = {
             if (logical) return `{ let __l = ${v}.clone(); if ${logical} { rt::copy(&__l) } else { rt::assign(&${v}, &${right()}) } }`;
             const fn = arithmeticAssign(op);
             if (!fn) throw t.error(`Operador não suportado: ${op}`, node);
-            return `rt::assign(&${v}, &rt::${fn}(&${v}, ${t.ref(rightNode)}))`;
+            // `x += f()`: o valor atual de x é lido antes de avaliar f()
+            const current = hasSideEffects(rightNode) ? `&rt::copy(&${v})` : `&${v}`;
+            return `rt::assign(&${v}, &rt::${fn}(${current}, ${t.ref(rightNode)}))`;
         }
         if (left.type === 'MemberExpression') {
             if (left.property.type === 'PrivateName') t.visit(left.property);
             const key = staticKey(left);
             if (op === '=') {
-                if (key !== null) return `rt::set(${t.ref(left.object)}, ${rustString(key)}, &${right()})`;
-                return `rt::set_key(${t.ref(left.object)}, ${t.ref(left.property)}, &${right()})`;
+                if (key !== null) return `rt::set(${t.refSnap(left.object, [rightNode])}, ${rustString(key)}, &${right()})`;
+                const objRef = t.refSnap(left.object, [left.property, rightNode]);
+                return `rt::set_key(${objRef}, ${t.refSnap(left.property, [rightNode])}, &${right()})`;
             }
             const o = t.uid('__o');
             const k = t.uid('__k');
             const keyCode = key !== null ? `rt::new_str(${rustString(key)})` : t.visitExpr(left.property);
             if (logical) {
-                return `{ let ${o} = ${t.visitExpr(left.object)}; let ${k} = ${keyCode}; let __l = rt::get_key(&${o}, &${k}); if ${logical} { __l } else { rt::set_key(&${o}, &${k}, &${right()}) } }`;
+                return `{ let ${o} = rt::copy(&${t.visitExpr(left.object)}); let ${k} = ${keyCode}; let __l = rt::get_key(&${o}, &${k}); if ${logical} { __l } else { rt::set_key(&${o}, &${k}, &${right()}) } }`;
             }
             const fn = arithmeticAssign(op);
             if (!fn) throw t.error(`Operador não suportado: ${op}`, node);
-            return `{ let ${o} = ${t.visitExpr(left.object)}; let ${k} = ${keyCode}; rt::set_key(&${o}, &${k}, &rt::${fn}(&rt::get_key(&${o}, &${k}), ${t.ref(rightNode)})) }`;
+            return `{ let ${o} = rt::copy(&${t.visitExpr(left.object)}); let ${k} = ${keyCode}; rt::set_key(&${o}, &${k}, &rt::${fn}(&rt::get_key(&${o}, &${k}), ${t.ref(rightNode)})) }`;
         }
         if (left.type === 'ArrayPattern' || left.type === 'ObjectPattern') {
             if (op !== '=') throw t.error('Desestruturação só pode ser usada com =', node);

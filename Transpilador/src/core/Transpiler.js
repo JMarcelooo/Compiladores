@@ -1,7 +1,7 @@
 const visitorRegistry = require('../visitors/index');
 const Context = require('./Context');
 const { TranspileError } = require('./errors');
-const { computeHoisted, collectVarNames, patternNames, alwaysExits, referencedNames } = require('./analysis');
+const { computeHoisted, collectVarNames, patternNames, alwaysExits, referencedNames, hasSideEffects } = require('./analysis');
 const { storedValue } = require('../visitors/declarations');
 const { reindent } = require('../utils/formatters');
 
@@ -84,6 +84,33 @@ class RustTranspiler {
             if (info) return `&${info.rust}`;
         }
         return `&${this.visitExpr(node)}`;
+    }
+
+    /**
+     * A variável `node` precisa ter o valor "fotografado" agora? Isso é
+     * necessário quando uma expressão avaliada depois dela pode alterá-la:
+     * em `i + i++` ou `total + inc()`, o JS lê `i`/`total` antes do lado
+     * direito, mas `&variavel` só seria lido pelo runtime no final.
+     */
+    needsSnapshot(node, later) {
+        return node && node.type === 'Identifier' && !!this.lookup(node.name) && later.some(hasSideEffects);
+    }
+
+    /** Como `ref`, mas copia a variável se `later` puder alterá-la. */
+    refSnap(node, later) {
+        if (this.needsSnapshot(node, later)) return `&rt::copy(&${this.lookup(node.name).rust})`;
+        return this.ref(node);
+    }
+
+    /** Como `visitExpr`, mas copia a variável se `later` puder alterá-la. */
+    valueSnap(node, later, opts) {
+        if (this.needsSnapshot(node, later)) return `rt::copy(&${this.lookup(node.name).rust})`;
+        return this.visitExpr(node, opts);
+    }
+
+    /** Referências para uma lista de operandos avaliados da esquerda para a direita. */
+    refList(nodes) {
+        return nodes.map((n, i) => this.refSnap(n, nodes.slice(i + 1)));
     }
 
     /** Expressão booleana Rust para usar em if/while. */
