@@ -108,7 +108,7 @@ function callExpr(node, t, opts) {
 
     if (callee.type === 'Super') {
         const sv = superVar(t, node);
-        const cls = (t.context.classes || [])[t.context.classes.length - 1];
+        const cls = t.context.currentClass;
         const inits = cls && cls.hasFields ? cls.fieldInits(t).join(' ') + ' ' : '';
         return `{ rt::super_call(&${sv}, &${thisVar(t, node)}, ${argsVec(node.arguments, t)}); ${inits}rt::new_undefined() }`;
     }

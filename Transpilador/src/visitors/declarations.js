@@ -49,7 +49,6 @@ function classExpr(node, t, name) {
 
     let ctorCode = null;
     const classInfo = { superVar, fieldInits, hasFields: fields.length > 0 };
-    t.context.classes = t.context.classes || [];
     t.context.classes.push(classInfo);
     if (ctorNode) {
         const opts = superVar ? {} : { bodyPrefix: fieldInits };

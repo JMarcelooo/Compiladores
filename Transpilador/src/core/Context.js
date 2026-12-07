@@ -1,13 +1,21 @@
 const { rustIdent } = require('../utils/formatters');
 
 /**
- * Estado da geração de código: pilha de escopos (variáveis visíveis) e
- * pilha de contextos de função (rótulos de laços e blocos try ativos).
+ * Estado da geração de código: pilha de escopos (variáveis visíveis),
+ * pilha de contextos de função (rótulos de laços e blocos try ativos) e
+ * pilha de classes sendo geradas (usada por `super(...)` para inicializar
+ * os campos de instância).
  */
 class Context {
     constructor() {
         this.scopes = [];
         this.fns = [];
+        this.classes = [];
+    }
+
+    /** Classe sendo gerada no momento (a mais interna), ou undefined. */
+    get currentClass() {
+        return this.classes[this.classes.length - 1];
     }
 
     pushScope(kind) {

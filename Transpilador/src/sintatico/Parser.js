@@ -3,7 +3,7 @@
 //
 // Recebe a lista de tokens do analisador léxico e monta a árvore
 // sintática abstrata (AST). Cada regra da gramática (ver
-// docs/GRAMATICA.md) vira um método "analisarXxx" que consome os tokens
+// a seção 4.1 de docs/DOCUMENTACAO.md) vira um método "analisarXxx" que consome os tokens
 // daquela construção e retorna o nó correspondente.
 //
 // Os nós seguem o formato ESTree (o mesmo usado por ferramentas de

@@ -1,4 +1,4 @@
-// Análises estáticas sobre a AST do Babel usadas pela geração de código:
+// Análises estáticas sobre a AST (formato ESTree, gerada pelo Parser) usadas pela geração de código:
 //  * nomes livres usados por uma função (para saber o que a closure Rust captura);
 //  * declarações de cada escopo (para "hoisting" de funções e variáveis).
 
