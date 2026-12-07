@@ -628,7 +628,13 @@ fn func_prop(f: &Rc<JsFunction>, key: &str) -> Option<JsVar> {
     None
 }
 
-fn str_chars(s: &str) -> Vec<char> { s.chars().collect() }
+/// Strings JS são sequências de unidades UTF-16: `length`, índices,
+/// `slice`, `indexOf` etc. contam unidades (um emoji ocupa duas).
+fn str_units(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
+/// Volta de unidades UTF-16 para String. Uma metade de par substituto
+/// isolada (ex.: "😀"[0]) vira U+FFFD, que é o que o Node escreve na saída.
+fn units_str(u: &[u16]) -> String { String::from_utf16_lossy(u) }
+fn str_len(s: &str) -> usize { s.encode_utf16().count() }
 
 const ARRAY_METHODS: &[&str] = &["push", "pop", "shift", "unshift", "slice", "splice", "concat", "join", "reverse", "indexOf", "lastIndexOf", "includes", "at", "fill", "forEach", "map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "reduce", "reduceRight", "sort", "flat", "flatMap", "keys", "values", "entries", "toString"];
 const STRING_METHODS: &[&str] = &["toUpperCase", "toLowerCase", "trim", "trimStart", "trimEnd", "charAt", "charCodeAt", "codePointAt", "at", "indexOf", "lastIndexOf", "includes", "startsWith", "endsWith", "slice", "substring", "substr", "split", "replace", "replaceAll", "repeat", "padStart", "padEnd", "concat", "localeCompare", "toString", "valueOf"];
@@ -687,10 +693,11 @@ fn get_raw(obj: &JsVar, key: &str) -> JsVar {
         }
         JsValue::String(s) => {
             if key == "length" {
-                return new_num(s.encode_utf16().count() as f64);
+                return new_num(str_len(&s) as f64);
             }
             if let Some(i) = array_index(key) {
-                return match str_chars(&s).get(i as usize) { Some(c) => new_string(c.to_string()), None => new_undefined() };
+                let units = str_units(&s);
+                return match units.get(i as usize) { Some(_) => new_string(units_str(&units[i as usize..i as usize + 1])), None => new_undefined() };
             }
             new_undefined()
         }
@@ -782,7 +789,7 @@ pub fn own_keys(obj: &JsVar) -> Vec<String> {
     match &*obj.borrow() {
         JsValue::Object(o) => o.borrow().props.iter().map(|(k, _)| k.clone()).collect(),
         JsValue::Array(a) => (0..a.borrow().len()).map(|i| i.to_string()).collect(),
-        JsValue::String(s) => (0..s.chars().count()).map(|i| i.to_string()).collect(),
+        JsValue::String(s) => (0..str_len(s)).map(|i| i.to_string()).collect(),
         JsValue::Function(f) => f.props.borrow().iter().filter(|(k, _)| k != "prototype").map(|(k, _)| k.clone()).collect(),
         _ => Vec::new(),
     }
@@ -1929,7 +1936,7 @@ fn array_method(obj: &JsVar, arr: &Rc<RefCell<Vec<JsVar>>>, name: &str, args: Ve
 // Métodos embutidos: String e Number
 // =====================================================================
 
-fn str_index_of(hay: &[char], needle: &[char], from: usize) -> Option<usize> {
+fn str_index_of(hay: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     if needle.is_empty() {
         return Some(from.min(hay.len()));
     }
@@ -1939,20 +1946,43 @@ fn str_index_of(hay: &[char], needle: &[char], from: usize) -> Option<usize> {
     (from..=hay.len() - needle.len()).find(|&i| hay[i..i + needle.len()] == *needle)
 }
 
+/// Última ocorrência de `needle` começando em uma posição <= `from`.
+fn str_last_index_of(hay: &[u16], needle: &[u16], from: usize) -> Option<usize> {
+    if needle.len() > hay.len() {
+        return None;
+    }
+    let start = from.min(hay.len() - needle.len());
+    (0..=start).rev().find(|&i| hay[i..i + needle.len()] == *needle)
+}
+
 fn pad_string(s: &str, target: usize, fill: &str, at_start: bool) -> String {
-    let len = s.chars().count();
+    let len = str_len(s);
     if target <= len || fill.is_empty() {
         return s.to_string();
     }
     let need = target - len;
-    let padding: String = fill.chars().cycle().take(need).collect();
+    let padding: Vec<u16> = fill.encode_utf16().cycle().take(need).collect();
+    let padding = units_str(&padding);
     if at_start { format!("{}{}", padding, s) } else { format!("{}{}", s, padding) }
 }
 
+/// Posição opcional de um método de string (indexOf, includes, startsWith...),
+/// limitada a 0..=len; `default` quando ausente ou undefined.
+fn str_pos(v: Option<&JsVar>, len: usize, default: usize) -> usize {
+    match v {
+        Some(x) if !matches!(&*x.borrow(), JsValue::Undefined) => {
+            let f = to_number(x);
+            if f.is_nan() { 0 } else if f <= 0.0 { 0 } else if f >= len as f64 { len } else { f as usize }
+        }
+        _ => default,
+    }
+}
+
 fn string_method(s: &str, name: &str, args: Vec<JsVar>) -> JsVar {
-    let chars = str_chars(s);
-    let len = chars.len();
+    let units = str_units(s);
+    let len = units.len();
     let sarg = |i: usize| args.get(i).map(to_str).unwrap_or_else(|| "undefined".to_string());
+    let uarg = |i: usize| str_units(&sarg(i));
     match name {
         "toUpperCase" | "toLocaleUpperCase" => new_string(s.to_uppercase()),
         "toLowerCase" | "toLocaleLowerCase" => new_string(s.to_lowercase()),
@@ -1961,50 +1991,58 @@ fn string_method(s: &str, name: &str, args: Vec<JsVar>) -> JsVar {
         "trimEnd" => new_str(s.trim_end()),
         "charAt" => {
             let i = to_int(&arg_or_undef(&args, 0));
-            new_string(if i >= 0 && (i as usize) < len { chars[i as usize].to_string() } else { String::new() })
+            new_string(if i >= 0 && (i as usize) < len { units_str(&units[i as usize..i as usize + 1]) } else { String::new() })
         }
-        "charCodeAt" | "codePointAt" => {
+        "charCodeAt" => {
             let i = to_int(&arg_or_undef(&args, 0));
-            if i >= 0 && (i as usize) < len { new_num(chars[i as usize] as u32 as f64) } else if name == "charCodeAt" { new_num(f64::NAN) } else { new_undefined() }
+            if i >= 0 && (i as usize) < len { new_num(units[i as usize] as f64) } else { new_num(f64::NAN) }
+        }
+        "codePointAt" => {
+            let i = to_int(&arg_or_undef(&args, 0));
+            if i < 0 || i as usize >= len {
+                return new_undefined();
+            }
+            let (i, hi) = (i as usize, units[i as usize] as u32);
+            // par substituto (alto + baixo) forma um único ponto de código
+            if (0xD800..0xDC00).contains(&hi) && i + 1 < len && (0xDC00..0xE000).contains(&(units[i + 1] as u32)) {
+                let lo = units[i + 1] as u32;
+                return new_num((((hi - 0xD800) << 10) + (lo - 0xDC00) + 0x10000) as f64);
+            }
+            new_num(hi as f64)
         }
         "at" => {
             let n = to_int(&arg_or_undef(&args, 0));
             let i = if n < 0 { len as i64 + n } else { n };
-            if i < 0 || i as usize >= len { new_undefined() } else { new_string(chars[i as usize].to_string()) }
+            if i < 0 || i as usize >= len { new_undefined() } else { new_string(units_str(&units[i as usize..i as usize + 1])) }
         }
         "indexOf" => {
-            let needle = str_chars(&sarg(0));
-            let from = args.get(1).map(|v| to_int(v).max(0) as usize).unwrap_or(0);
-            new_num(str_index_of(&chars, &needle, from).map(|p| p as f64).unwrap_or(-1.0))
+            let from = str_pos(args.get(1), len, 0);
+            new_num(str_index_of(&units, &uarg(0), from).map(|p| p as f64).unwrap_or(-1.0))
         }
         "lastIndexOf" => {
-            let needle = str_chars(&sarg(0));
-            let mut found = -1.0;
-            let mut from = 0;
-            while let Some(p) = str_index_of(&chars, &needle, from) {
-                found = p as f64;
-                from = p + 1;
-                if from > len {
-                    break;
-                }
-            }
-            new_num(found)
+            // fromIndex ausente ou NaN = procurar a partir do fim
+            let from = match args.get(1) {
+                Some(v) if !to_number(v).is_nan() => str_pos(Some(v), len, len),
+                _ => len,
+            };
+            new_num(str_last_index_of(&units, &uarg(0), from).map(|p| p as f64).unwrap_or(-1.0))
         }
-        "includes" => new_bool(s.contains(&sarg(0))),
+        "includes" => {
+            let from = str_pos(args.get(1), len, 0);
+            new_bool(str_index_of(&units, &uarg(0), from).is_some())
+        }
         "startsWith" => {
-            let from = args.get(1).map(|v| to_int(v).max(0) as usize).unwrap_or(0).min(len);
-            let rest: String = chars[from..].iter().collect();
-            new_bool(rest.starts_with(&sarg(0)))
+            let from = str_pos(args.get(1), len, 0);
+            new_bool(units[from..].starts_with(&uarg(0)))
         }
         "endsWith" => {
-            let end = args.get(1).map(|v| to_int(v).max(0) as usize).unwrap_or(len).min(len);
-            let head: String = chars[..end].iter().collect();
-            new_bool(head.ends_with(&sarg(0)))
+            let end = str_pos(args.get(1), len, len);
+            new_bool(units[..end].ends_with(&uarg(0)))
         }
         "slice" => {
             let start = rel_index(args.first(), len, 0);
             let end = rel_index(args.get(1), len, len as i64);
-            new_string(if start < end { chars[start..end].iter().collect() } else { String::new() })
+            new_string(if start < end { units_str(&units[start..end]) } else { String::new() })
         }
         "substring" => {
             let clamp = |v: Option<&JsVar>, d: usize| match v {
@@ -2015,13 +2053,13 @@ fn string_method(s: &str, name: &str, args: Vec<JsVar>) -> JsVar {
             if a > b {
                 std::mem::swap(&mut a, &mut b);
             }
-            new_string(chars[a..b].iter().collect())
+            new_string(units_str(&units[a..b]))
         }
         "substr" => {
             let start = rel_index(args.first(), len, 0);
             let count = match args.get(1) { Some(c) if !is_nullish(c) => to_int(c).max(0) as usize, _ => len };
-            let end = (start + count).min(len);
-            new_string(chars[start..end].iter().collect())
+            let end = start.saturating_add(count).min(len);
+            new_string(units_str(&units[start..end]))
         }
         "split" => {
             let sep = args.first();
@@ -2031,7 +2069,7 @@ fn string_method(s: &str, name: &str, args: Vec<JsVar>) -> JsVar {
                 Some(x) if matches!(&*x.borrow(), JsValue::Undefined) => vec![s.to_string()],
                 Some(x) => {
                     let sep = to_str(x);
-                    if sep.is_empty() { chars.iter().map(|c| c.to_string()).collect() } else { s.split(sep.as_str()).map(|p| p.to_string()).collect() }
+                    if sep.is_empty() { units.iter().map(|u| units_str(std::slice::from_ref(u))).collect() } else { s.split(sep.as_str()).map(|p| p.to_string()).collect() }
                 }
             };
             new_array(parts.into_iter().take(limit).map(new_string).collect())
@@ -2052,7 +2090,7 @@ fn string_method(s: &str, name: &str, args: Vec<JsVar>) -> JsVar {
                     Some(p) => {
                         out.push_str(&rest[..p]);
                         let r = if is_callable(&rep) {
-                            to_str(&call(&rep, vec![new_str(&pat), new_num(s[..offset + p].chars().count() as f64), new_str(s)]))
+                            to_str(&call(&rep, vec![new_str(&pat), new_num(str_len(&s[..offset + p]) as f64), new_str(s)]))
                         } else {
                             to_str(&rep).replace("$&", &pat)
                         };
