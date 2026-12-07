@@ -71,6 +71,13 @@ function superVar(t, node) {
     return info.rust;
 }
 
+/** Nome da propriedade em `super.nome` (literal Rust); super[expr] não é suportado. */
+function superKey(node, t) {
+    const key = staticKey(node);
+    if (key === null) throw t.error('Construção não suportada: super[expr]', node);
+    return rustString(key);
+}
+
 function thisVar(t, node) {
     const info = t.lookup('%this');
     if (!info) throw t.error("'this' não disponível aqui", node);
@@ -289,6 +296,14 @@ module.exports = {
             if (info.kind === 'const') throw t.error(`Atribuição a uma constante: '${arg.name}'`, arg);
             return `rt::update_var(&${info.rust}, ${delta}, ${node.prefix})`;
         }
+        if (arg.type === 'MemberExpression' && arg.object.type === 'Super') {
+            // `super.x++`: lê o valor no protótipo pai e grava em `this`
+            const key = superKey(arg, t);
+            const old = t.uid('__antigo');
+            const novo = t.uid('__novo');
+            return `{ let ${old} = rt::plus(&rt::super_get(&${superVar(t, arg)}, ${key})); let ${novo} = rt::add(&${old}, &rt::new_num(${delta})); `
+                + `rt::set(&${thisVar(t, arg)}, ${key}, &${novo}); ${node.prefix ? novo : old} }`;
+        }
         if (arg.type === 'MemberExpression') {
             const key = staticKey(arg);
             const keyCode = key !== null ? `&rt::new_str(${rustString(key)})` : t.ref(arg.property);
@@ -317,6 +332,20 @@ module.exports = {
             // `x += f()`: o valor atual de x é lido antes de avaliar f()
             const current = hasSideEffects(rightNode) ? `&rt::copy(&${v})` : `&${v}`;
             return `rt::assign(&${v}, &rt::${fn}(${current}, ${t.ref(rightNode)}))`;
+        }
+        if (left.type === 'MemberExpression' && left.object.type === 'Super') {
+            // `super.x = v` grava a propriedade em `this`; nas formas compostas
+            // (`super.x += v`) o valor atual é lido no protótipo pai.
+            const key = superKey(left, t);
+            const self = `&${thisVar(t, left)}`;
+            if (op === '=') return `rt::set(${self}, ${key}, &${right()})`;
+            const current = `rt::super_get(&${superVar(t, left)}, ${key})`;
+            if (logical) {
+                return `{ let __l = ${current}; if ${logical} { __l } else { rt::set(${self}, ${key}, &${right()}) } }`;
+            }
+            const fn = arithmeticAssign(op);
+            if (!fn) throw t.error(`Operador não suportado: ${op}`, node);
+            return `rt::set(${self}, ${key}, &rt::${fn}(&${current}, ${t.ref(rightNode)}))`;
         }
         if (left.type === 'MemberExpression') {
             if (left.property.type === 'PrivateName') t.visit(left.property);
