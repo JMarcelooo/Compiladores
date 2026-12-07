@@ -19,12 +19,14 @@ const PALAVRAS_RESERVADAS = new Set([
     'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default',
     'delete', 'do', 'else', 'export', 'extends', 'finally', 'for', 'function', 'if',
     'import', 'in', 'instanceof', 'let', 'new', 'return', 'super', 'switch', 'this',
-    'throw', 'try', 'typeof', 'var', 'void', 'while', 'with', 'yield', 'async', 'await',
+    'throw', 'try', 'typeof', 'var', 'void', 'while', 'with', 'yield', 'await',
     'null', 'true', 'false',
 ]);
 
 // Palavras com significado especial apenas em alguns contextos, mas que
-// continuam podendo ser usadas como nomes: of, get, set, static.
+// continuam podendo ser usadas como nomes: async, of, get, set, static.
+// O analisador sintático as reconhece pelo contexto (ex.: `async` só é
+// palavra-chave antes de `function`, de um método ou de uma arrow function).
 
 /**
  * Operadores e símbolos de pontuação. A lista está ordenada do mais longo

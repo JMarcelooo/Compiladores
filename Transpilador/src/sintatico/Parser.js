@@ -81,6 +81,20 @@ class Parser {
         return token.tipo === TipoToken.IDENTIFICADOR && (valor === undefined || token.valor === valor);
     }
 
+    /**
+     * `async` é palavra-chave apenas quando modifica algo na mesma linha
+     * (`async function`, `async metodo()`, `async x => ...`); fora disso é
+     * um nome comum: `const async = 1`.
+     */
+    ehAsyncModificador() {
+        return this.ehIdent(this.atual(), 'async') && !this.espiar().quebraAntes;
+    }
+
+    /** `async function` (sem quebra de linha entre as duas palavras). */
+    ehAsyncFunction() {
+        return this.ehAsyncModificador() && this.ehPalavra('function', this.espiar());
+    }
+
     /** Se o token atual for a pontuação dada, consome e retorna true. */
     aceitar(valor) {
         if (this.ehPont(valor)) {
@@ -190,12 +204,6 @@ class Parser {
                     return decl;
                 }
                 case 'function': return this.analisarFuncao(true, false);
-                case 'async':
-                    if (this.ehPalavra('function', this.espiar()) && !this.espiar().quebraAntes) {
-                        this.consumir();
-                        return this.analisarFuncao(true, true, t);
-                    }
-                    break;
                 case 'class': return this.analisarClasse(true);
                 case 'if': return this.analisarIf();
                 case 'while': return this.analisarWhile();
@@ -214,6 +222,11 @@ class Parser {
                 case 'import': case 'export': throw this.erro('módulos (import/export) não são suportados');
                 default: break;
             }
+        }
+        // async function nome() { ... }
+        if (this.ehAsyncFunction()) {
+            this.consumir();
+            return this.analisarFuncao(true, true, t);
         }
         // Comando rotulado:  rotulo: for (...) { ... }
         if (this.ehIdent(t) && this.ehPont(':', this.espiar())) {
@@ -507,7 +520,7 @@ class Parser {
         let ehAsync = false;
         if ((this.ehIdent(this.atual(), 'get') || this.ehIdent(this.atual(), 'set')) && proximoEhNome()) {
             kind = this.consumir().valor;
-        } else if (this.ehPalavra('async') && proximoEhNome() && !this.espiar().quebraAntes) {
+        } else if (this.ehAsyncModificador() && proximoEhNome()) {
             this.consumir();
             ehAsync = true;
         }
@@ -721,7 +734,10 @@ class Parser {
         let i = this.pos;
         const tok = (k) => this.tokens[Math.min(k, this.tokens.length - 1)];
         const ehSeta = (t) => t.tipo === TipoToken.PONTUACAO && t.valor === '=>' && !t.quebraAntes;
-        if (this.ehPalavra('async', tok(i)) && !tok(i + 1).quebraAntes) i++;
+        // `async x => ...` / `async (x) => ...`; em `async => ...` o próprio
+        // `async` é o nome do parâmetro.
+        if (this.ehIdent(tok(i), 'async') && !tok(i + 1).quebraAntes
+            && (tok(i + 1).tipo === TipoToken.IDENTIFICADOR || this.ehPont('(', tok(i + 1)))) i++;
         if (tok(i).tipo === TipoToken.IDENTIFICADOR) return ehSeta(tok(i + 1));
         if (!this.ehPont('(', tok(i))) return false;
         // Procura o ')' correspondente e verifica se depois dele vem '=>'
@@ -743,7 +759,7 @@ class Parser {
     analisarArrowFunction(semIn) {
         const inicio = this.atual();
         let ehAsync = false;
-        if (this.ehPalavra('async')) {
+        if (this.ehAsyncModificador() && !this.ehPont('=>', this.espiar())) {
             this.consumir();
             ehAsync = true;
         }
@@ -971,6 +987,10 @@ class Parser {
             case TipoToken.TEMPLATE_INICIO:
                 return this.analisarTemplate();
             case TipoToken.IDENTIFICADOR:
+                if (this.ehAsyncFunction()) {
+                    this.consumir();
+                    return this.analisarFuncao(false, true, t);
+                }
                 return this.analisarIdentificador();
             case TipoToken.PALAVRA_RESERVADA:
                 switch (t.valor) {
@@ -989,12 +1009,6 @@ class Parser {
                         return this.no('Super', t, {});
                     case 'function':
                         return this.analisarFuncao(false, false);
-                    case 'async':
-                        if (this.ehPalavra('function', this.espiar())) {
-                            this.consumir();
-                            return this.analisarFuncao(false, true, t);
-                        }
-                        break;
                     case 'class':
                         return this.analisarClasse(false);
                     default:
@@ -1095,7 +1109,7 @@ class Parser {
         let ehAsync = false;
         if ((this.ehIdent(inicio, 'get') || this.ehIdent(inicio, 'set')) && proximoEhNome()) {
             kind = this.consumir().valor;
-        } else if (this.ehPalavra('async') && proximoEhNome() && !this.espiar().quebraAntes) {
+        } else if (this.ehAsyncModificador() && proximoEhNome()) {
             this.consumir();
             ehAsync = true;
         }
