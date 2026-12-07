@@ -651,6 +651,20 @@ fn builtin_method_value(name: &str) -> JsVar {
 pub fn get(obj: &JsVar, key: &str) -> JsVar {
     let r = get_raw(obj, key);
     if matches!(&*r.borrow(), JsValue::Undefined) {
+        if key == "constructor" {
+            // Valores sem classe própria: `({}).constructor === Object` etc.
+            let ctor = match &*obj.borrow() {
+                JsValue::Object(_) => Some("Object"),
+                JsValue::Array(_) => Some("Array"),
+                JsValue::String(_) => Some("String"),
+                JsValue::Number(_) => Some("Number"),
+                JsValue::Boolean(_) => Some("Boolean"),
+                _ => None,
+            };
+            if let Some(name) = ctor {
+                return global(name);
+            }
+        }
         let list: &[&str] = match &*obj.borrow() {
             JsValue::Array(_) => ARRAY_METHODS,
             JsValue::String(_) => STRING_METHODS,
@@ -3212,6 +3226,8 @@ fn create_error_class(name: &str) -> JsVar {
             proto.proto = Some(p.clone());
         }
     }
+    // `erro.constructor` aponta para a classe (ex.: e.constructor === TypeError)
+    proto.put("constructor", cls.clone());
     let proto = obj_from(proto);
     if let JsValue::Function(f) = &*cls.borrow() {
         f.props.borrow_mut().push(("prototype".to_string(), proto));
