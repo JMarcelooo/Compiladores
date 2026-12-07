@@ -291,7 +291,10 @@ class RustTranspiler {
         }
         this.popScope();
         this.context.popFn();
-        const thisParam = isArrow ? '_this' : 'this_';
+        // Arrow functions ignoram o `this` recebido. O nome começa com "__",
+        // prefixo que nunca é usado por variáveis do usuário (ver rustIdent),
+        // para não esconder uma variável JS chamada `_this`.
+        const thisParam = isArrow ? '__this_ignorado' : 'this_';
         const pre = lines.length ? lines.join('\n') + '\n' : '';
         return `move |${thisParam}: JsVar, args: Vec<JsVar>| -> JsVar {\n${pre}${body}\n}`;
     }
