@@ -2,6 +2,7 @@ const visitorRegistry = require('../visitors/index');
 const Context = require('./Context');
 const { TranspileError } = require('./errors');
 const { computeHoisted, collectVarNames, patternNames, alwaysExits, referencedNames } = require('./analysis');
+const { storedValue } = require('../visitors/declarations');
 const { reindent } = require('../utils/formatters');
 
 /** Descrições amigáveis dos nós que o transpilador não suporta. */
@@ -298,7 +299,9 @@ class RustTranspiler {
             }
             case 'AssignmentPattern': {
                 const tmp = this.uid('__v');
-                const def = this.visitExpr(pattern.right, { name: pattern.left.name });
+                // storedValue copia o valor padrão (em `function f(a, b = a)`,
+                // `b` não pode ser a mesma célula de `a`).
+                const def = storedValue(pattern.right, this, pattern.left.name);
                 const val = `{ let ${tmp} = ${valueCode}; if rt::is_undefined(&${tmp}) { ${def} } else { ${tmp} } }`;
                 return this.bindPattern(pattern.left, val, mode);
             }
@@ -312,13 +315,15 @@ class RustTranspiler {
                         lines.push(this.bindPattern(prop.argument, `rt::object_rest(&${tmp}, &[${keys}])`, mode));
                         continue;
                     }
+                    // rt::get devolve a célula da própria propriedade: a variável
+                    // recebe uma cópia, senão `x = 5` alteraria também `obj.x`.
                     let getter;
                     if (prop.computed) {
-                        getter = `rt::get_key(&${tmp}, &${this.visitExpr(prop.key)})`;
+                        getter = `rt::copy(&rt::get_key(&${tmp}, &${this.visitExpr(prop.key)}))`;
                     } else {
                         const key = prop.key.type === 'Identifier' ? prop.key.name : String(prop.key.value);
                         used.push(key);
-                        getter = `rt::get(&${tmp}, ${JSON.stringify(key)})`;
+                        getter = `rt::copy(&rt::get(&${tmp}, ${JSON.stringify(key)}))`;
                     }
                     lines.push(this.bindPattern(prop.value, getter, mode));
                 }
@@ -330,7 +335,7 @@ class RustTranspiler {
                 pattern.elements.forEach((el, i) => {
                     if (!el) return;
                     if (el.type === 'RestElement') lines.push(this.bindPattern(el.argument, `rt::array_rest(&${tmp}, ${i})`, mode));
-                    else lines.push(this.bindPattern(el, `rt::list_get(&${tmp}, ${i})`, mode));
+                    else lines.push(this.bindPattern(el, `rt::copy(&rt::list_get(&${tmp}, ${i}))`, mode));
                 });
                 return lines.join('\n');
             }
