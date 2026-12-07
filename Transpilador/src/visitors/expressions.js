@@ -161,7 +161,7 @@ module.exports = {
         if (node.name === 'Infinity') return 'rt::new_num(f64::INFINITY)';
         if (GLOBALS.has(node.name)) return `rt::global(${rustString(node.name)})`;
         if (node.name === 'arguments') throw t.error("'arguments' não está disponível em arrow functions no nível superior", node);
-        throw t.error(`Variável não declarada: '${node.name}'`, node);
+        throw t.undeclaredError(node.name, node);
     },
 
     ThisExpression(node, t) {
@@ -285,7 +285,7 @@ module.exports = {
         const arg = node.argument;
         if (arg.type === 'Identifier') {
             const info = t.lookup(arg.name);
-            if (!info) throw t.error(`Variável não declarada: '${arg.name}'`, arg);
+            if (!info) throw t.undeclaredError(arg.name, arg);
             if (info.kind === 'const') throw t.error(`Atribuição a uma constante: '${arg.name}'`, arg);
             return `rt::update_var(&${info.rust}, ${delta}, ${node.prefix})`;
         }
@@ -307,7 +307,7 @@ module.exports = {
 
         if (left.type === 'Identifier') {
             const info = t.lookup(left.name);
-            if (!info) throw t.error(`Atribuição a uma variável não declarada: '${left.name}'`, left);
+            if (!info) throw t.undeclaredError(left.name, left, true);
             if (info.kind === 'const') throw t.error(`Atribuição a uma constante: '${left.name}'`, left);
             const v = info.rust;
             if (op === '=') return `rt::assign(&${v}, &${right()})`;

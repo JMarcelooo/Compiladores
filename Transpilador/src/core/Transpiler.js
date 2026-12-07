@@ -46,6 +46,18 @@ class RustTranspiler {
         return new TranspileError(message, node);
     }
 
+    /**
+     * Erro para um nome que não foi encontrado em nenhum escopo. Se ele é
+     * declarado mais adiante com let/const/class, o problema é o uso antes
+     * da declaração (em JS: ReferenceError "Cannot access before initialization").
+     */
+    undeclaredError(name, node, assign = false) {
+        if (this.scopes.some(s => s.lexicalNames && s.lexicalNames.has(name))) {
+            return this.error(`'${name}' foi usada antes da sua declaração (variáveis let/const e classes só podem ser usadas depois de declaradas)`, node);
+        }
+        return this.error(assign ? `Atribuição a uma variável não declarada: '${name}'` : `Variável não declarada: '${name}'`, node);
+    }
+
     // ------------------------------------------------------------------
     // Escopos
     // ------------------------------------------------------------------
@@ -128,6 +140,10 @@ class RustTranspiler {
      * usadas por closures antes de serem declaradas.
      */
     emitStatements(stmts, opts = {}) {
+        // Nomes let/const/class deste escopo, para diferenciar "não declarada"
+        // de "usada antes da declaração" nas mensagens de erro.
+        const scope = this.context.currentScope();
+        scope.lexicalNames = new Set([...(scope.lexicalNames || []), ...this.allLexicalNames(stmts)]);
         const lines = this.emitHoisting(stmts, opts);
         for (const stmt of stmts) {
             if (stmt.type === 'FunctionDeclaration') continue;
@@ -378,7 +394,7 @@ class RustTranspiler {
         const name = id.name;
         if (mode === 'assign') {
             const info = this.lookup(name);
-            if (!info) throw this.error(`Atribuição a uma variável não declarada: '${name}'`, id);
+            if (!info) throw this.undeclaredError(name, id, true);
             if (info.kind === 'const') throw this.error(`Atribuição a uma constante: '${name}'`, id);
             return `rt::assign(&${info.rust}, &${valueCode});`;
         }
