@@ -42,9 +42,27 @@ const OPERADORES_ATRIBUICAO = new Set([
 
 const OPERADORES_UNARIOS = new Set(['!', '-', '+', '~']);
 
+/**
+ * Para cada '(', '[' ou '{', a posição do token que o fecha. Calculado uma
+ * única vez, permite decidir se `( ... )` é o início de uma arrow function
+ * sem percorrer de novo os tokens a cada parêntese (o que seria O(n²) com
+ * parênteses aninhados).
+ */
+function casarDelimitadores(tokens) {
+    const fechamento = new Array(tokens.length);
+    const pilha = [];
+    tokens.forEach((t, k) => {
+        if (t.tipo !== TipoToken.PONTUACAO) return;
+        if (t.valor === '(' || t.valor === '[' || t.valor === '{') pilha.push(k);
+        else if ((t.valor === ')' || t.valor === ']' || t.valor === '}') && pilha.length) fechamento[pilha.pop()] = k;
+    });
+    return fechamento;
+}
+
 class Parser {
     constructor(tokens) {
         this.tokens = tokens;
+        this.fechamento = casarDelimitadores(tokens);
         this.pos = 0;
         this.anterior = null; // último token consumido
         // Contexto atual: dentro de função? generator? async?
@@ -766,19 +784,9 @@ class Parser {
             && (tok(i + 1).tipo === TipoToken.IDENTIFICADOR || this.ehPont('(', tok(i + 1)))) i++;
         if (tok(i).tipo === TipoToken.IDENTIFICADOR) return ehSeta(tok(i + 1));
         if (!this.ehPont('(', tok(i))) return false;
-        // Procura o ')' correspondente e verifica se depois dele vem '=>'
-        let profundidade = 0;
-        for (let k = i; k < this.tokens.length; k++) {
-            const t = tok(k);
-            if (t.tipo === TipoToken.FIM) return false;
-            if (t.tipo !== TipoToken.PONTUACAO) continue;
-            if (t.valor === '(' || t.valor === '[' || t.valor === '{') profundidade++;
-            if (t.valor === ')' || t.valor === ']' || t.valor === '}') {
-                profundidade--;
-                if (profundidade === 0) return ehSeta(tok(k + 1));
-            }
-        }
-        return false;
+        // O ')' correspondente é seguido de '=>'?
+        const k = this.fechamento[i];
+        return k !== undefined && ehSeta(tok(k + 1));
     }
 
     // ArrowFunction -> 'async'? (Identificador | '(' Parâmetros ')') '=>' (Bloco | Atribuição)
