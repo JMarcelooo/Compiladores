@@ -70,8 +70,12 @@ function classExpr(node, t, name) {
     }
 
     const parentArg = superVar ? `Some(&${superVar})` : 'None';
-    if (ctorCode) lines.push(`let ${cls} = rt::new_class(${rustString(className)}, ${parentArg}, Some(${ctorCode}));`);
-    else lines.push(`let ${cls} = rt::new_class_default(${rustString(className)}, ${parentArg});`);
+    // A célula da classe é criada antes do construtor: ele pode usar o
+    // nome da própria classe (`constructor() { P.total++ }`) e a closure
+    // precisa capturar uma variável que já exista.
+    lines.push(`let ${cls} = rt::new_undefined();`);
+    if (ctorCode) lines.push(`rt::assign(&${cls}, &rt::new_class(${rustString(className)}, ${parentArg}, Some(${ctorCode})));`);
+    else lines.push(`rt::assign(&${cls}, &rt::new_class_default(${rustString(className)}, ${parentArg}));`);
 
     for (const m of members) {
         if (m === ctorNode) continue;
