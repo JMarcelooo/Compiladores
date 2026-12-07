@@ -168,6 +168,11 @@ class Lexer {
 
         // Parte inteira
         while (this.ehDigito(this.atual()) || this.atual() === '_') texto += this.avancar();
+        // Zero à esquerda (010, 08): no JS antigo 010 era octal (= 8). No modo
+        // strict, seguido pelo transpilador, isso é um erro.
+        if (texto.length > 1 && texto[0] === '0' && this.ehDigito(texto[1])) {
+            throw this.erro(`números com zero à esquerda (${texto}) não são permitidos; para octal use 0o${texto.slice(1)}`, inicio.linha, inicio.coluna);
+        }
         // Parte fracionária
         if (this.atual() === '.') {
             texto += this.avancar();
@@ -221,7 +226,12 @@ class Lexer {
             case 'b': return '\b';
             case 'f': return '\f';
             case 'v': return '\v';
-            case '0': return this.ehDigito(this.atual()) ? this.erroEscape() : '\0';
+            case '0':
+                if (this.ehDigito(this.atual())) throw this.erro('escapes octais (\\0 seguido de dígito) não são permitidos; use \\x ou \\u');
+                return '\0';
+            case '1': case '2': case '3': case '4': case '5': case '6': case '7': case '8': case '9':
+                // No JS antigo "\1" era o caractere de código octal 1; no modo strict é erro.
+                throw this.erro(`escape '\\${c}' não é permitido; use \\x ou \\u`);
             case 'x': {
                 const hex = this.avancar() + this.avancar();
                 if (!/^[0-9a-fA-F]{2}$/.test(hex)) this.erroEscape();
