@@ -906,6 +906,41 @@ pub fn list_get(list: &[JsVar], i: usize) -> JsVar { list.get(i).cloned().unwrap
 // Funções, métodos e classes
 // =====================================================================
 
+/// Profundidade máxima de chamadas JS aninhadas (o Node para por volta de
+/// 10 mil chamadas). Sem esse limite uma recursão infinita estouraria a
+/// pilha da thread e o programa abortaria sem que o JS pudesse capturar.
+const MAX_CALL_DEPTH: usize = 10_000;
+
+thread_local! {
+    static CALL_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Conta uma chamada em andamento; o contador volta ao valor anterior quando
+/// a chamada termina, inclusive se ela lançar uma exceção (unwind).
+struct CallGuard;
+impl CallGuard {
+    fn enter() -> CallGuard {
+        let depth = CALL_DEPTH.with(|d| {
+            let n = d.get() + 1;
+            d.set(n);
+            n
+        });
+        let guard = CallGuard;
+        // Lança só ao cruzar o limite: criar o RangeError também chama o
+        // construtor da classe de erro (profundidade MAX + 2), que precisa
+        // poder executar, senão a criação do erro lançaria outro erro.
+        if depth == MAX_CALL_DEPTH + 1 {
+            throw_error("RangeError", "Maximum call stack size exceeded");
+        }
+        guard
+    }
+}
+impl Drop for CallGuard {
+    fn drop(&mut self) {
+        CALL_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
 pub fn call(f: &JsVar, args: Vec<JsVar>) -> JsVar { call_this(f, new_undefined(), args) }
 
 pub fn call_this(f: &JsVar, this: JsVar, args: Vec<JsVar>) -> JsVar {
@@ -919,6 +954,7 @@ pub fn call_this(f: &JsVar, this: JsVar, args: Vec<JsVar>) -> JsVar {
     if func.kind == FnKind::Class {
         throw_type_error(&format!("Class constructor {} cannot be invoked without 'new'", func.name));
     }
+    let _guard = CallGuard::enter();
     (func.code)(this, args)
 }
 
@@ -1050,6 +1086,7 @@ fn construct_into(cls: &JsVar, this: &JsVar, args: Vec<JsVar>) -> JsVar {
         }
         return new_undefined();
     }
+    let _guard = CallGuard::enter();
     (f.code)(this.clone(), args)
 }
 
