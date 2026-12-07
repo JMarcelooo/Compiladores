@@ -1,8 +1,3 @@
-// Ponto extra: reconhecimento de listas de autores em referências bibliográficas.
-// Linguagem: JavaScript (Node.js), com o objeto RegExp do próprio JavaScript.
-// Execução: node referencias_autores.js
-
-// Definições regulares (as mesmas da Questão 1)
 const letra     = '[A-ZÀ-ÖØ-Þ]';
 const palavra   = `${letra}${letra}+`;
 const sobrenome = `${palavra}(?: ${palavra})*`;
@@ -13,7 +8,7 @@ const autor     = `${sobrenome}, ${iniciais}`;
 const autorEtAl = `${sobrenome},? ${iniciais} et al\\.`;
 const lista     = `${autor}(?: ${autor})*|${autorEtAl}`;
 
-// Expressão regular final, ancorada para casar a cadeia inteira
+// Expressão regular final
 const ER = new RegExp(`^(?:${lista})$`);
 const reconhece = (s) => ER.test(s);
 

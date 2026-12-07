@@ -1,9 +1,3 @@
-// Ponto extra: analisador sintático descendente recursivo (preditivo), baseado na tabela LL(1).
-// Linguagem: JavaScript (Node.js).
-// Uso: node analisador_recursivo.js            (roda as duas cadeias do exemplo)
-//      node analisador_recursivo.js "a[c]"     (analisa a cadeia informada)
-
-// Gramática sem recursão à esquerda e fatorada (λ = produção vazia)
 const PRODUCOES = {
   1:  "S  → a [ A ] S'",
   2:  "S' → [ A ] S'",
