@@ -183,7 +183,33 @@ class Parser {
         const inicio = this.atual();
         const body = [];
         while (this.atual().tipo !== TipoToken.FIM) body.push(this.analisarComando());
-        return this.no('Program', inicio, { sourceType: 'script', body });
+        const programa = this.no('Program', inicio, { sourceType: 'script', body });
+        this.verificarInicializadoresSobrando(programa);
+        return programa;
+    }
+
+    /**
+     * `{ a = 1 }` só é válido quando o objeto vira um padrão de
+     * desestruturação (`({ a = 1 } = obj)`). Como isso só é conhecido depois
+     * de ler o `=` seguinte, o objeto é lido com o inicializador e, ao final,
+     * qualquer um que tenha sobrado em um objeto literal é um erro.
+     */
+    verificarInicializadoresSobrando(no) {
+        if (Array.isArray(no)) {
+            no.forEach(n => this.verificarInicializadoresSobrando(n));
+            return;
+        }
+        if (!no || typeof no !== 'object' || typeof no.type !== 'string') return;
+        if (no.type === 'ObjectExpression') {
+            for (const p of no.properties) {
+                if (p.type === 'ObjectProperty' && p.value.type === 'AssignmentPattern') {
+                    throw this.erroNo("'=' em um objeto literal só é permitido em desestruturação; use ':' para definir o valor da propriedade", p.value);
+                }
+            }
+        }
+        for (const chave of Object.keys(no)) {
+            if (chave !== 'loc' && chave !== 'extra') this.verificarInicializadoresSobrando(no[chave]);
+        }
     }
 
     // Comando -> Bloco | Declaração | If | While | DoWhile | For | Switch | Try
