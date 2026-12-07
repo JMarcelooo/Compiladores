@@ -83,22 +83,31 @@ function tryStatement(node, t) {
         return `${bind}\n${body}\nrt::Flow::Normal`;
     };
 
-    const finallyCode = () => node.finalizer ? t.block(node.finalizer.body) : '';
-
-    let errArm;
+    const lines = [
+        '{',
+        `let ${r} = rt::try_block(|| {`,
+        tryBody,
+        'rt::Flow::Normal',
+        '});',
+    ];
     const frameList = [tryFrame];
     if (node.handler && !node.finalizer) {
-        errArm = `Err(${e}) => {\n${handlerBody(e)}\n}`;
-    } else if (node.handler && node.finalizer) {
-        const handlerFrame = newFrame();
-        frames.push(handlerFrame);
-        const hb = handlerBody(`${e}.clone()`);
-        frames.pop();
-        frameList.push(handlerFrame);
-        const e2 = `__erro_catch${id}`;
-        errArm = `Err(${e}) => match rt::try_block(|| {\n${hb}\n}) {\nOk(f) => f,\nErr(${e2}) => {\n${finallyCode()}\nrt::throw(&${e2})\n}\n}`;
+        // Sem finally, o catch executa diretamente no braço do match.
+        lines.push(`let ${f} = match ${r} {`, 'Ok(f) => f,', `Err(${e}) => {\n${handlerBody(e)}\n}`, '};');
     } else {
-        errArm = `Err(${e}) => {\n${finallyCode()}\nrt::throw(&${e})\n}`;
+        // Com finally: o try (e o catch) produzem um Result; o finally executa
+        // uma única vez e só depois o erro pendente é relançado ou o desvio
+        // pendente (return/break/continue) é aplicado.
+        if (node.handler) {
+            const handlerFrame = newFrame();
+            frames.push(handlerFrame);
+            const hb = handlerBody(`${e}.clone()`);
+            frames.pop();
+            frameList.push(handlerFrame);
+            lines.push(`let ${r} = match ${r} {`, 'Ok(f) => Ok(f),', `Err(${e}) => rt::try_block(|| {\n${hb}\n}),`, '};');
+        }
+        lines.push(t.block(node.finalizer.body));
+        lines.push(`let ${f} = match ${r} {`, 'Ok(f) => f,', `Err(${e}) => rt::throw(&${e}),`, '};');
     }
 
     // Desvios (return/break/continue) que saíram de dentro do try
@@ -107,18 +116,6 @@ function tryStatement(node, t) {
     for (const fr of frameList) {
         for (const j of fr.jumps) arms.push(`rt::Flow::Jump(${j.id}) => ${t.jumpTo(j.kind, j.idx)},`);
     }
-    const lines = [
-        '{',
-        `let ${r} = rt::try_block(|| {`,
-        tryBody,
-        'rt::Flow::Normal',
-        '});',
-        `let ${f} = match ${r} {`,
-        'Ok(f) => f,',
-        `${errArm}`,
-        '};',
-    ];
-    if (node.finalizer) lines.push(finallyCode());
     if (arms.length) lines.push(`match ${f} {`, ...arms, '_ => {}', '}');
     lines.push('}');
     return lines.join('\n');
