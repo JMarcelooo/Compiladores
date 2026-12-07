@@ -101,11 +101,14 @@ break     case      catch     class     const     continue  debugger  default
 delete    do        else      export    extends   finally   for       function
 if        import    in        instanceof let      new       return    super
 switch    this      throw     try       typeof    var       void      while
-with      yield     async     await     null      true      false
+with      yield     await     null      true      false
 ```
 
 Palavras com significado apenas em certos contextos, que continuam podendo ser
-usadas como nomes: `of` (em `for...of`), `get`, `set` e `static` (em classes).
+usadas como nomes: `async` (antes de `function`, de um método ou de uma arrow
+function, na mesma linha), `of` (em `for...of`), `get`, `set` e `static` (em
+classes). Elas são lidas como `IDENTIFICADOR` e o analisador sintático as
+reconhece pelo contexto: `const async = 1` é válido.
 
 ### 3.4 Símbolos e operadores
 
@@ -131,7 +134,13 @@ Exemplos de mensagens:
 Erro léxico (linha 2, coluna 12): string não foi fechada
 Erro léxico (linha 1, coluna 11): caractere inesperado '§'
 Erro léxico (linha 4, coluna 1): comentário /* não foi fechado
+Erro léxico (linha 2, coluna 19): números com zero à esquerda (010) não são permitidos; para octal use 0o10
+Erro léxico (linha 2, coluna 15): escape '\1' não é permitido; use \x ou \u
 ```
+
+As formas octais do JavaScript antigo (`010`, `"\1"`) são recusadas, como no
+modo strict: no Node, fora do modo strict, `010` vale 8, e aceitá-las sem
+avisar produziria um valor diferente.
 
 ## 4. Análise sintática
 
@@ -286,6 +295,18 @@ Erro sintático (linha 3, coluna 14): expressão esperada mas foi encontrado ';'
 Erro sintático (linha 2, coluna 11): esperado ')' mas foi encontrado '{'
 Erro sintático (linha 5, coluna 1): esperado ',' ou ')' mas foi encontrado o fim do arquivo
 Erro sintático (linha 1, coluna 1): 'return' fora de uma função
+Erro sintático (linha 2, coluna 18): '=' em um objeto literal só é permitido em desestruturação; use ':' para definir o valor da propriedade
+```
+
+`{ a = 1 }` é lido como objeto e só vira padrão de desestruturação quando
+seguido de `=` (`({ a = 1 } = obj)`). Por isso a verificação de inicializadores
+que sobraram em objetos literais é feita ao final da análise do programa.
+
+Na geração de código, usar uma variável `let`/`const` (ou uma classe) antes
+da sua declaração é recusado com uma mensagem própria:
+
+```
+Erro: 'limite' foi usada antes da sua declaração (variáveis let/const e classes só podem ser usadas depois de declaradas) (linha 2, coluna 13)
 ```
 
 ## 5. Geração de código
@@ -318,6 +339,17 @@ pub type JsVar = Rc<RefCell<JsValue>>;    // uma "célula" de variável
 * **Arrays e objetos são compartilhados**: o `JsValue` deles guarda outro
   `Rc`, então copiar o valor copia só a referência (`objB.valor = 20` também
   muda `objA`).
+* **Desestruturação também copia**: em `let { x } = obj` (ou `let [a] = lista`,
+  ou um parâmetro `function f({ x })`), a variável recebe uma cópia do valor
+  da propriedade, então `x = 5` não altera `obj.x`.
+* **Ordem de avaliação**: o gerador passa variáveis ao runtime por referência
+  (`&x`). Quando um operando avaliado depois pode alterar a variável (chamada
+  de função, atribuição, `++`/`--`), o valor é copiado antes. Assim
+  `i + i++` e `total + inc()` dão o mesmo resultado que no Node.
+* **Strings** são `String` do Rust (UTF-8), mas posições e tamanhos seguem o
+  JS e são contados em unidades UTF-16: `"a😀b".length === 4` e
+  `"a😀b".indexOf("b") === 3`. Percorrer a string (`for...of`, `[...s]`)
+  visita pontos de código, como em JS.
 * Os operadores seguem as regras do JS (`"1" + 2 === "12"`, `"3" * "4" === 12`,
   `0 == false`, `NaN !== NaN`), implementados em `rt::add`, `rt::eq` etc.
 * `console.log` formata os valores exatamente como o Node.js
@@ -353,13 +385,22 @@ mesma variável. Funções declaradas com `function` são "içadas" (hoisting) p
 o início do bloco, então podem ser chamadas antes da declaração e podem chamar
 a si mesmas (recursão) ou umas às outras.
 
+O runtime conta as chamadas aninhadas. Ao passar de 10 mil (próximo ao limite
+do Node), lança `RangeError: Maximum call stack size exceeded`, que pode ser
+capturado com `try/catch`, em vez de deixar a pilha do Rust estourar.
+
+O `this` segue a semântica do **modo strict**: chamar uma função sem objeto
+(`const g = obj.metodo; g()`) faz `this` ser `undefined`. O Node, ao executar
+um script fora do modo strict, usaria o objeto global.
+
 ### 5.4 Exceções
 
 `throw` gera um `panic` especial do Rust guardando o valor lançado;
 `rt::try_block` usa `std::panic::catch_unwind` para capturá-lo e devolve
-`Err(valor)` ao `catch`. O `finally` sempre executa. Um `return`/`break`/
-`continue` de dentro do `try` é repassado para fora através do tipo
-`rt::Flow`.
+`Err(valor)` ao `catch`. O `finally` sempre executa e é gerado uma única vez:
+o resultado do `try`/`catch` fica guardado, o `finally` executa e só depois o
+erro pendente é relançado. Um `return`/`break`/`continue` de dentro do `try`
+é repassado para fora através do tipo `rt::Flow`.
 
 ### 5.5 Assincronismo
 
@@ -384,7 +425,11 @@ canais), então o comportamento é o mesmo do JavaScript.
 
 **Não suportado** (o transpilador mostra uma mensagem de erro clara):
 expressões regulares, getters/setters, campos privados (`#x`), `import`/`export`,
-BigInt, `with`, template strings com tag.
+BigInt, `with`, template strings com tag, `super[expressão]`.
+
+Atribuições a `super.propriedade` são suportadas: `super.x = v` grava em
+`this`, e as formas compostas (`super.x += v`, `super.x++`) leem o valor atual
+no protótipo da classe pai.
 
 ## 7. Como executar
 
