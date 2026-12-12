@@ -1,0 +1,22 @@
+console.log(0 || "padrão", "valor" || "padrão", null || undefined);
+console.log(1 && "segundo", 0 && "nunca", "" && "nunca");
+console.log(null ?? "nulo", 0 ?? "zero", undefined ?? "indef");
+console.log(!true, !"", !null, !0);
+function efeito(nome, valor) { console.log("avaliou", nome); return valor; }
+const r1 = efeito("a", false) && efeito("b", true);
+const r2 = efeito("c", true) || efeito("d", true);
+console.log(r1, r2);
+const usuario = { nome: "Ana" };
+const nome = usuario.nome || "anônimo";
+const idade = usuario.idade || 18;
+console.log(nome, idade);
+let config = null;
+config ??= { tema: "escuro" };
+let contador = 0;
+contador ||= 10;
+let flag = 1;
+flag &&= "ok";
+console.log(config, contador, flag);
+const temp = 25;
+if (temp > 20 && temp < 30) console.log("agradável");
+if (!(temp > 30) || temp === 0) console.log("não está quente");

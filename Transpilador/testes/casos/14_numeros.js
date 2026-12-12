@@ -1,0 +1,13 @@
+console.log(0.1 + 0.2, 1 / 3, 2 / 3, 100 / 7, 1e21, 1e-7, 123456789012345680000, 0.000001);
+console.log(-0, 0 * -1, [-0], 5e-324, 1.7976931348623157e308, 2 ** 53 + 1);
+console.log((1.005).toFixed(2), (2.5).toFixed(0), (1.45).toFixed(1), (-1.5).toFixed(0), (123.456).toFixed(1), (0).toFixed(2));
+console.log(Math.round(2.5), Math.round(-2.5), Math.round(2.4), Math.floor(-1.5), Math.ceil(1.1), Math.trunc(-4.7));
+console.log(Math.max(1, 5, 3), Math.min(), Math.max(), Math.abs(-7), Math.pow(2, 8), Math.sqrt(2), Math.PI);
+console.log(parseInt("42px"), parseInt("ff", 16), parseInt("abc"), parseFloat("3.14abc"), parseFloat(".5"), Number(""), Number("12px"));
+console.log(isNaN("abc"), isNaN("12"), Number.isInteger(5.0), Number.isInteger(5.5), Number.MAX_SAFE_INTEGER);
+console.log(Infinity, -Infinity, NaN, typeof NaN, 1 / Infinity);
+const media = (8.5 + 7 + 9.25) / 3;
+console.log("média:", media, media.toFixed(2), Math.round(media * 100) / 100);
+console.log(17 % 5, -17 % 5, 17 % -5, 5.5 % 2, (7).toString(), (3.14159).toPrecision(3));
+const imc = 75 / (1.75 * 1.75);
+console.log(imc, imc.toFixed(2), imc < 18.5, imc >= 18.5 && imc <= 24.9);

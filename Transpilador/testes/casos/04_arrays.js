@@ -1,0 +1,33 @@
+const a = [5, 3, 8, 1];
+const k = 2;
+console.log(a[k], a[k + 1], a[a.length - 1], a[10]);
+a.push(9);
+a.push(10, 11);
+console.log(a, a.length);
+console.log(a.pop(), a.shift(), a);
+a.unshift(0);
+a[a.length] = 99;
+console.log(a);
+for (let i = 0; i < a.length; i++) {
+    a[i] = a[i] * 2;
+}
+console.log(a);
+console.log(a.indexOf(16), a.includes(6), a.includes(7), a.slice(1, 3), a.slice(-2));
+const removidos = a.splice(1, 2, "x", "y", "z");
+console.log(removidos, a);
+const nums = [4, 1, 10, 2, 33, 21];
+console.log(nums.map(n => n * n));
+console.log(nums.filter(n => n % 2 === 0));
+console.log(nums.reduce((acc, n) => acc + n, 0));
+console.log(nums.find(n => n > 5), nums.findIndex(n => n > 5), nums.some(n => n > 30), nums.every(n => n > 0));
+console.log([...nums].sort(), [...nums].sort((x, y) => x - y), nums);
+console.log(nums.join(" | "), [1, [2, [3, [4]]]].flat(), [[1, 2], [3]].flat());
+console.log([1, 2, 3].reverse(), [1, 2].concat([3, 4], 5), Array.isArray([]), Array.from("abc"));
+const matriz = [[1, 2, 3], [4, 5, 6]];
+console.log(matriz[1][2], matriz);
+const grande = [];
+for (let i = 1; i <= 30; i++) grande.push(i * 3);
+console.log(grande);
+console.log(["maçã", "banana", "uva", "laranja", "kiwi", "manga", "pêra"]);
+console.log([], [[]], [undefined, null], new Array(3).fill(0));
+nums.forEach((n, i) => console.log(i, n));

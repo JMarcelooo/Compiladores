@@ -1,0 +1,15 @@
+const m = new Map();
+m.set("a", 1).set("b", 2);
+m.set("a", 10);
+console.log(m.get("a"), m.get("z"), m.has("b"), m.size, m);
+for (const [k, v] of m) console.log(k, v);
+m.delete("b");
+console.log([...m.keys()], m.size);
+const s = new Set([1, 2, 2, 3, 3, 3]);
+s.add(4);
+console.log(s, s.size, s.has(2), [...s]);
+const palavras = "o rato roeu a roupa do rei de roma o rato".split(" ");
+const freq = new Map();
+for (const p of palavras) freq.set(p, (freq.get(p) || 0) + 1);
+console.log(freq);
+console.log(new Map(), new Set(), new Map([[1, "um"], [2, "dois"]]));

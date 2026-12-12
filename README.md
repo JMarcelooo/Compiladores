@@ -16,62 +16,58 @@ Você pode clonar este repositório para estudar os exemplos localmente. Basta a
 
 ## Transpilador
 
-Um transpilador Source-to-Source de JavaScript ES6 para Rust.
+Um transpilador Source-to-Source de JavaScript (ES6) para Rust, com analisador
+léxico e analisador sintático descendente recursivo próprios (sem bibliotecas
+externas). A documentação completa (tokens, gramática, geração de código) está em
+[`Transpilador/docs/DOCUMENTACAO.md`](Transpilador/docs/DOCUMENTACAO.md).
 
 ### 📋 Pré-requisitos
 
 * [Node.js](https://nodejs.org/) (para rodar o transpilador)
-* [Rust & Cargo](https://www.rust-lang.org/tools/install) (para compilar o código gerado)
+* [Rust](https://www.rust-lang.org/tools/install) (para compilar o código gerado)
 
-### 🚀 Instalação
-
-1.  **Clone o repositório:**
-    ```bash
-    git clone https://github.com/JMarcelooo/Compiladores
-    cd Compiladores/Transpilador
-    ```
-
-2.  **Instale as dependências:**
-    O projeto utiliza o parser do Babel.
-    ```bash
-    npm install
-    ```
+Não é preciso instalar dependências com `npm install`.
 
 ### 🛠️ Como usar
 
-A ferramenta funciona via linha de comando (CLI). O repositório disponibiliza alguns arquivos de exemplo, localizados em `Compiladores/Transpilador/exemplos/`
+```bash
+git clone https://github.com/JMarcelooo/Compiladores
+cd Compiladores/Transpilador
 
-1. **Transpile o código**
-    ```bash
-    node transpilador.js <endereco_arquivo_entrada> <endereco_arquivo_saida>
-    ```
-- Isso irá gerar dois arquivos na pasta:
-    - `nome_do_seu_arquivo.rs`: O código transpilado.
-    - `runtime.rs`: A biblioteca interna necessária pra rodar o código.
+# 1. Transpilar (gera saida/imc.rs e saida/runtime.rs)
+node transpilador.js exemplos/imc.js saida/imc.rs
 
-2. **Compile e Execute (Rust)**
-    ```bash
-    #Compilar
-    rustc nome_do_seu_arquivo.rs
+# 2. Compilar e executar
+rustc saida/imc.rs -o saida/imc
+./saida/imc          # Linux/Mac
+saida\imc.exe        # Windows
+```
 
-    #Executar (Linux/Mac)
-    ./nome_do_seu_arquivo
+Para ver cada etapa separadamente:
 
-    #Executar (Windows)
-    .\nome_do_seu_arquivo.exe
-    ```
+```bash
+node transpilador.js --tokens exemplos/imc.js   # saída do analisador léxico
+node transpilador.js --ast exemplos/imc.js      # árvore sintática
+```
+
+### ✅ Testes
+
+```bash
+cd Transpilador
+npm test
+```
+
+Cada programa de `Transpilador/testes/casos/` e dos exemplos do repositório é
+transpilado, compilado com `rustc` e executado; a saída é comparada com a do Node.js.
 
 ### ✨ Funcionalidades Suportadas
-* ✅ Variáveis (let, const) e Tipos Primitivos
 
-* ✅ Operações Matemáticas e Lógicas
-
-* ✅ Estruturas de Controle (if, while, for)
-
-* ✅ Funções e Arrow Functions
-
-* ✅ Arrays e Objetos
-
-* ✅ console.log, prompt (basic), setTimeout
-
-
+* ✅ Variáveis (`var`, `let`, `const`), tipos primitivos, desestruturação
+* ✅ Operações aritméticas, relacionais, lógicas (`&&`, `||`, `!`, `??`) e bit a bit
+* ✅ `if`/`else`, `switch`, operador ternário
+* ✅ `for`, `while`, `do...while`, `for...of`, `for...in`, `break`/`continue` com rótulos
+* ✅ Funções, arrow functions, parâmetros padrão e rest, recursão, closures
+* ✅ Arrays, objetos, classes com herança (`extends`/`super`)
+* ✅ Exceções (`throw`, `try`/`catch`/`finally`)
+* ✅ `console.log`, `prompt` (entrada padrão), `Math`, `JSON`, `Map`, `Set`
+* ✅ `setTimeout`, Promises, `async`/`await` e generators (`function*`)
